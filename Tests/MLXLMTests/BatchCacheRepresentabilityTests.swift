@@ -18,19 +18,17 @@ struct BatchCacheRepresentabilityTests {
 
     @Test("a composite holding a rotating cache is not batch representable")
     func compositeWithRotating() {
-        let composite = CacheList(caches: [
+        let composite = CacheList(
             RotatingKVCache(maxSize: 1024),
-            MambaCache(size: 5),
-        ])
+            MambaCache(size: 5))
         #expect(!BatchCacheList.isBatchRepresentable([composite]))
     }
 
     @Test("a composite of non-rotating caches is batch representable")
     func compositeWithoutRotating() {
-        let composite = CacheList(caches: [
+        let composite = CacheList(
             KVCacheSimple(),
-            MambaCache(size: 5),
-        ])
+            MambaCache(size: 5))
         #expect(BatchCacheList.isBatchRepresentable([composite]))
     }
 }
