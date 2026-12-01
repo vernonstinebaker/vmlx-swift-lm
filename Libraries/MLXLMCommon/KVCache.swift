@@ -2062,7 +2062,7 @@ public class MambaCache: ArraysCache {
 
     private var speculativeCheckpoint: SpeculativeCheckpoint?
 
-    public init(size: Int = 2, leftPadding: [Int]? = nil) {
+    public override init(size: Int = 2, leftPadding: [Int]? = nil) {
         super.init(size: size, leftPadding: leftPadding)
     }
 
