@@ -16,7 +16,12 @@ public final class BatchArraysCache: MambaCache {
         sequenceCount = slotCaches.count
         offsets = slotCaches.map(\.offset)
         offsetArray = MLXArray(offsets.map(Int32.init))
-        super.init()
+        // Divergence note (LLMServerPlus): the backing store must hold
+        // `stateSlotCount` slots. The inherited MambaCache init hardcodes
+        // size 2 (the recurrent-state pair), which is exactly right for
+        // Mamba but traps with index-out-of-range for wider ArraysCaches —
+        // e.g. Inkling's attention + four convolution states (#821).
+        super.init(size: stateSlotCount)
         offset = offsets.max() ?? 0
         for slot in 0 ..< stateSlotCount {
             let states = slotCaches.compactMap { $0[slot] }

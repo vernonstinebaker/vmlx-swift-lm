@@ -2062,8 +2062,8 @@ public class MambaCache: ArraysCache {
 
     private var speculativeCheckpoint: SpeculativeCheckpoint?
 
-    public init(leftPadding: [Int]? = nil) {
-        super.init(size: 2, leftPadding: leftPadding)
+    public init(size: Int = 2, leftPadding: [Int]? = nil) {
+        super.init(size: size, leftPadding: leftPadding)
     }
 
     /// Save the recurrent state at the last unconditionally committed token
