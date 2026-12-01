@@ -367,6 +367,15 @@ public actor BatchEngine {
             decodeCompiled(indices[0], forward: forward)
             return
         }
+        // Composite caches holding rotating layers (Inkling's sliding window
+        // among the loop's per-visit caches) cannot go through the batch
+        // views; decode those slots one at a time on their own caches.
+        if !BatchCacheList.isBatchRepresentable(activeSlots[indices[0]].cache) {
+            for index in indices {
+                decodeStateful(index)
+            }
+            return
+        }
         decodePacked(indices, state: nil)
     }
 
