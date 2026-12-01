@@ -13,7 +13,7 @@ public final class BatchCacheList: CacheList {
 
     public static func isBatchRepresentable(_ cache: any KVCache) -> Bool {
         if cache is RotatingKVCache { return false }
-        if let list = cache as? any CacheList {
+        if let list = cache as? CacheList {
             return (0 ..< list.cacheCount).allSatisfy { isBatchRepresentable(list[$0]) }
         }
         return true
