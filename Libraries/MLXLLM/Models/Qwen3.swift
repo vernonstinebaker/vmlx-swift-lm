@@ -192,7 +192,6 @@ public class Qwen3Model: Module, LLMModel, KVCacheDimensionProvider, HiddenState
 {
     public let vocabularySize: Int
     public let kvHeads: [Int]
-    public var kvHeadDim: Int? { configuration.headDim }
 
     public var supportedCaptureLayerIDs: Range<Int> { 0 ..< configuration.hiddenLayers }
 
