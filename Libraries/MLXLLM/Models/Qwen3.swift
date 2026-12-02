@@ -165,11 +165,6 @@ public class Qwen3ModelInner: Module {
     ) -> (hidden: MLXArray, captured: [Int: MLXArray]) {
         var h = embedTokens(inputs)
 
-<<<<<<< HEAD
-        let mask = createAttentionMask(h: h, cache: cache?.first)
-        var captured: [Int: MLXArray] = [:]
-        captured.reserveCapacity(captureLayerIDs.count)
-=======
         let fullIndex = layerTypes.firstIndex(of: .fullAttention)
         let slidingIndex = layerTypes.firstIndex(of: .slidingAttention)
         let fullMask = createAttentionMask(h: h, cache: fullIndex.flatMap { cache?[$0] })
@@ -177,7 +172,8 @@ public class Qwen3ModelInner: Module {
             slidingIndex.map {
                 createAttentionMask(h: h, cache: cache?[$0], windowSize: slidingWindow)
             } ?? fullMask
->>>>>>> d8b2841
+        var captured: [Int: MLXArray] = [:]
+        captured.reserveCapacity(captureLayerIDs.count)
 
         for (i, layer) in layers.enumerated() {
             let mask = layerTypes[i] == .slidingAttention ? slidingMask : fullMask
