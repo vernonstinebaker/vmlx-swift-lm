@@ -160,6 +160,20 @@ for layer in estimator.cache.layers {
 }
 ```
 
+Before the weights are downloaded, estimate from the `config.json` alone. The
+model is built without weights and nothing is evaluated. The cache takes the
+precision the configuration declares (`torch_dtype` or `dtype`, else `bfloat16`).
+For quantized weights that is the precision of their scales. Pass `precision:`
+when a repository stores another precision than it declares.
+
+```swift
+let estimator = try await LLMTypeRegistry.shared.estimator(configuration: configData)
+// Weights stored in float16 under a config that declares float32.
+let stored = try await LLMTypeRegistry.shared.estimator(
+    configuration: configData, precision: .float16)
+// A vision-language model: VLMTypeRegistry.shared.estimator(configuration:)
+```
+
 Its `decode` reports what one decoded token reads. The weights are the
 model's, so pass the bytes they contribute to a token.
 
@@ -179,6 +193,12 @@ per-layer capacity provenance, and planned / realized phase.
 
 Prefer `makeAttentionKVCache(parameters:)` / `makeHybridAttentionKVCache(...)`
 inside model `newCache` overrides so the limit cannot be silently dropped.
+Declare `kvHeadDim` on a `KVCacheDimensionProvider` model (or pass `headDim:`
+to `makeAttentionKVCache`) so a strategy that compresses from token 0 starts
+compressed instead of holding the full fp16 cache through the first prefill.
+Only declare it when every attention layer goes through
+`attentionWithCacheUpdate` (or another compressed-cache-aware route) on every
+call, including prefill: a compressed cache traps on plain `KVCache.update`.
 
 ### Via Utility Functions
 
