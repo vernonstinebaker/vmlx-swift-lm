@@ -246,14 +246,6 @@ public final class ChatSession {
                             cache: source.copyCheckpoint(checkpoint.prefill.cache, to: destination),
                             state: checkpoint.prefill.state))
                 }
-<<<<<<< HEAD
-                // Divergence note (LLMServerPlus): upstream #834 rewrote this copy
-                // minutes after #845 landed and dropped the new `preamble` slot, so a
-                // fork lost the system-segment checkpoint and a new conversation
-                // prefilled from scratch. Carried until upstream fixes it; delete
-                // this note with the fix once upstream restores `preamble` here.
-=======
->>>>>>> d8b2841
                 return Checkpoints(
                     preamble: preamble.map(copy), turn: turn.map(copy), step: step.map(copy))
             }
