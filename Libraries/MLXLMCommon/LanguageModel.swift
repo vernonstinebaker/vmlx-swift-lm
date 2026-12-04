@@ -140,7 +140,8 @@ public struct LMInput {
     /// Representation of tokenized input text.
     public struct Text {
 
-        /// input token array
+        /// Input token array. LLM processors produce `[L]`, which LLM models expect. Most VLM
+        /// processors produce `[1, L]`. Slice along the last axis to keep the rank a model expects.
         public let tokens: MLXArray
 
         /// optional mask array
@@ -336,71 +337,6 @@ public struct LMOutput {
             return arrays
         }
 
-        /// Stack per-slot continuation arrays whose leading dimension is the
-        /// sequence/batch axis (`[]` or `[1, …]`). Keys that are not `MLXArray`
-        /// or use a different layout (for example M-RoPE ids `[3, 1, S]`) are
-        /// omitted so decode can recompute them from `ropeDeltas`.
-        static func stackedAlongBatch(_ states: [State]) -> State? {
-            guard let first = states.first else { return nil }
-            if states.count == 1 { return first }
-            let aligned = states.compactMap { $0.batchLeadingArrays() }
-            guard aligned.count == states.count else { return nil }
-            let keys = Set(aligned[0].keys).intersection(Set(aligned.dropFirst().flatMap { $0.keys }))
-            guard !keys.isEmpty else { return nil }
-            var stacked: [String: MLXArray] = [:]
-            stacked.reserveCapacity(keys.count)
-            for key in keys {
-                let pieces = aligned.compactMap { $0[key] }
-                guard pieces.count == states.count else { return nil }
-                stacked[key] = concatenated(pieces, axis: 0)
-            }
-            return State(serializedArrays: stacked)
-        }
-
-        func splitAlongBatch(count: Int) -> [State]? {
-            guard count > 0 else { return nil }
-            if count == 1 { return [self] }
-            // Splitting consumes a *stacked* state: `stackedAlongBatch` lays
-            // every carried array out with the batch on axis 0, so the values
-            // here have leading dim `count`, not 1. Collect those directly
-            // instead of reusing `batchLeadingArrays()`, which admits only
-            // batch-of-1 rows and therefore returned nil for every stacked
-            // state (the stacked-then-split round trip never split).
-            var arrays: [String: MLXArray] = [:]
-            for (key, value) in contents {
-                guard let array = value as? MLXArray else { continue }
-                if array.ndim == 0 {
-                    arrays[key] = array.reshaped([1])
-                } else {
-                    arrays[key] = array
-                }
-            }
-            guard !arrays.isEmpty else { return nil }
-            var split = Array(repeating: State(), count: count)
-            for (key, value) in arrays {
-                guard value.dim(0) == count else { return nil }
-                for index in 0 ..< count {
-                    var next = split[index]
-                    next.contents[key] = value[index ..< index + 1]
-                    split[index] = next
-                }
-            }
-            return split
-        }
-
-        private func batchLeadingArrays() -> [String: MLXArray]? {
-            var arrays: [String: MLXArray] = [:]
-            for (key, value) in contents {
-                guard let array = value as? MLXArray else { continue }
-                if array.ndim == 0 {
-                    arrays[key] = array.reshaped([1])
-                } else if array.dim(0) == 1 {
-                    arrays[key] = array
-                }
-            }
-            return arrays.isEmpty ? nil : arrays
-        }
-
         public subscript<T>(_ key: Key<T>) -> T? {
             get {
                 contents[key.id] as? T
@@ -520,7 +456,7 @@ public protocol LanguageModel: BaseLanguageModel, ChatConventionsProviding {
     /// Implementations must honor ``GenerateParameters/maxKVSize`` for any
     /// attention layer that can be token-windowed. Hybrid attention / state-space
     /// models apply the limit to attention caches only (see
-    /// ``makeAttentionKVCache(parameters:)``).
+    /// ``makeAttentionKVCache(parameters:start:)``).
     ///
     /// - Throws: ``KVCacheConfigurationError`` when the request or a model-defined
     ///   cache size is invalid.
@@ -664,7 +600,20 @@ extension LanguageModel {
 
     public func estimator(parameters: GenerateParameters?) throws -> GenerationEstimator {
         let configuration = try parameters?.resolvedKVCacheConfiguration()
-        let cache = try newCache(parameters: parameters)
+        // Probe full-precision caches: a cache that starts compressed hides the
+        // key/value shapes the compression measurement needs.
+        var probeParameters = parameters
+        if let configuration {
+            probeParameters?.kvCache = KVCacheConfiguration(
+                capacity: configuration.capacity, compatibility: configuration.compatibility,
+                rewind: configuration.rewind)
+            probeParameters?.maxKVSize = nil
+            probeParameters?.kvBits = nil
+            probeParameters?.kvScheme = nil
+            probeParameters?.kvGroupSize = 64
+            probeParameters?.quantizedKVStart = 0
+        }
+        let cache = try newCache(parameters: probeParameters)
         // Two tokens take the prefill path, so compiled decode traces stay untouched.
         let probe = MLXArray([Int32](repeating: 0, count: 2)).reshaped(1, 2)
         _ = callAsFunction(LMInput.Text(tokens: probe), cache: cache, state: nil)
@@ -682,6 +631,22 @@ extension LanguageModel {
 /// provide an automatic implementation of ``LanguageModel/newCache(parameters:)``
 public protocol KVCacheDimensionProvider {
     var kvHeads: [Int] { get }
+
+    /// How every attention cache ``LanguageModel/newCache(parameters:)`` builds starts.
+    ///
+    /// ``KVCacheStart/compressed(headDim:)`` is a promise about every layer these caches
+    /// serve: each attends through a compressed-cache-aware route such as
+    /// ``attentionWithCacheUpdate(queries:keys:values:cache:scale:mask:)``
+    /// from its first forward call, including prefill. Compressed caches reject plain
+    /// `KVCache.update` with a fatal error. Dynamic conversion already installs these
+    /// caches after the first prefill, so a model that cannot consume them must return
+    /// ``KVCacheStart/deferred`` and must not enable compression at all.
+    var kvCacheStart: KVCacheStart { get }
+}
+
+extension KVCacheDimensionProvider {
+    @available(*, deprecated, message: "Declare kvCacheStart explicitly")
+    public var kvCacheStart: KVCacheStart { .deferred }
 }
 
 extension LanguageModel where Self: KVCacheDimensionProvider {
@@ -690,7 +655,7 @@ extension LanguageModel where Self: KVCacheDimensionProvider {
         // The number of heads per layer (kvHeads[i]) is not used for cache creation
         let numLayers = kvHeads.count
         return try (0 ..< numLayers).map { _ in
-            try makeAttentionKVCache(parameters: parameters)
+            try makeAttentionKVCache(parameters: parameters, start: kvCacheStart)
         }
     }
 

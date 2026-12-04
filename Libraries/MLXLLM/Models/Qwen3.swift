@@ -100,7 +100,7 @@ class Qwen3MLP: Module, UnaryLayer {
     }
 
     public func callAsFunction(_ x: MLXArray) -> MLXArray {
-        down(silu(gate(x)) * up(x))
+        down(swiGLU(gate(x), up(x)))
     }
 }
 
@@ -194,6 +194,7 @@ public class Qwen3Model: Module, LLMModel, KVCacheDimensionProvider, HiddenState
     public let kvHeads: [Int]
 
     public var supportedCaptureLayerIDs: Range<Int> { 0 ..< configuration.hiddenLayers }
+    public var kvCacheStart: KVCacheStart { .compressed(headDim: configuration.headDim) }
 
     public let model: Qwen3ModelInner
     let configuration: Qwen3Configuration
@@ -373,7 +374,7 @@ public struct Qwen3Configuration: Codable, Sendable {
         try layerTypes.map {
             try makeHybridAttentionKVCache(
                 parameters: parameters, slidingWindow: slidingWindow,
-                usesSlidingWindow: $0 == .slidingAttention)
+                usesSlidingWindow: $0 == .slidingAttention, start: .compressed(headDim: headDim))
         }
     }
 }
