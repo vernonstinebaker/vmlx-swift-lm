@@ -44,6 +44,7 @@ public enum ToolCallAuthorizationPolicy: String, Hashable, Sendable, CaseIterabl
     case surfaceToClient
     /// Reject the call with reason `.undeclaredTool` (upstream #548 default).
     case rejectUndeclared
+}
 
 /// How ``ChatSession`` runs the tool calls of one model step.
 ///
@@ -70,7 +71,6 @@ public struct ToolDispatchOptions: OptionSet, Hashable, Sendable {
     /// the next step prefills only the last result. The KV cache must be able to
     /// rewind what this prefills; otherwise the results prefill after the step.
     public static let prefillResult = Self(rawValue: 1 << 2)
->>>>>>> d8d2de2
 }
 
 /// Controls schema enforcement independently of syntax recovery and tool-name
