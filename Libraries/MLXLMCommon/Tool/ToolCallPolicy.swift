@@ -13,22 +13,28 @@ public struct ToolCallPolicy: Hashable, Sendable {
     /// What happens to a parsed call whose function name is not in the
     /// request's declared tools.
     ///
-    /// Divergence note (LLMServerPlus): the default is `.surfaceToClient` —
-    /// the model's intent arrives as a structured `tool_calls` payload and
-    /// the client maps, executes, or displays it. Product decision
-    /// 2026-09-17; `.rejectUndeclared` preserves upstream #548 behavior.
-    /// Exit condition: upstream offers an equivalent knob, or the product
-    /// reverts to count-only.
+    /// Divergence note (LLMServerPlus): the app overrides this with
+    /// `.surfaceToClient` — the model's intent arrives as a structured
+    /// `tool_calls` payload and the client maps, executes, or displays it.
+    /// Product decision 2026-09-17; `.rejectUndeclared` preserves upstream
+    /// #548 behavior. Exit condition: upstream offers an equivalent knob,
+    /// or the product reverts to count-only.
     public var authorization: ToolCallAuthorizationPolicy
+
+    /// When and how ``ChatSession`` runs accepted calls through
+    /// ``ChatSession/toolDispatch``. See <doc:tool-dispatch>.
+    public var dispatch: ToolDispatchOptions
 
     public init(
         recovery: ToolCallRecoveryPolicy = .conservative,
         validation: ToolCallValidationPolicy = .permissive,
-        authorization: ToolCallAuthorizationPolicy = .rejectUndeclared
+        authorization: ToolCallAuthorizationPolicy = .rejectUndeclared,
+        dispatch: ToolDispatchOptions = []
     ) {
         self.recovery = recovery
         self.validation = validation
         self.authorization = authorization
+        self.dispatch = dispatch
     }
 }
 
@@ -38,6 +44,33 @@ public enum ToolCallAuthorizationPolicy: String, Hashable, Sendable, CaseIterabl
     case surfaceToClient
     /// Reject the call with reason `.undeclaredTool` (upstream #548 default).
     case rejectUndeclared
+
+/// How ``ChatSession`` runs the tool calls of one model step.
+///
+/// With no options, the calls run one at a time after the step ends. Whatever
+/// the options, results enter the conversation after the step, in call order, so
+/// the KV cache only grows at its end.
+public struct ToolDispatchOptions: OptionSet, Hashable, Sendable {
+    public let rawValue: Int
+
+    public init(rawValue: Int) {
+        self.rawValue = rawValue
+    }
+
+    /// Start each call as soon as the model finishes writing it, while the step
+    /// keeps generating. A rejected call later in the step cancels the calls
+    /// already running, and the response throws as it does without this option.
+    public static let whenWritten = Self(rawValue: 1 << 0)
+
+    /// Run the calls of a step at the same time instead of in call order. Use it
+    /// when no call depends on the effects of another.
+    public static let concurrent = Self(rawValue: 1 << 1)
+
+    /// Prefill each result as soon as it returns, while later calls still run, so
+    /// the next step prefills only the last result. The KV cache must be able to
+    /// rewind what this prefills; otherwise the results prefill after the step.
+    public static let prefillResult = Self(rawValue: 1 << 2)
+>>>>>>> d8d2de2
 }
 
 /// Controls schema enforcement independently of syntax recovery and tool-name
